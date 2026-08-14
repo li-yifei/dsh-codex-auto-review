@@ -1,16 +1,14 @@
 # @li-yifei/dsh-codex-auto-review
 
-Adds an `Auto Review` session permission mode backed by a tool-free reviewer model. The mode combines the `danger-full-access` sandbox with approval policy `ask`: configured tools go to the reviewer, other tools require human approval, and the standard read-only, workspace-write, and danger-full-access modes retain their normal behavior.
+Adds an `Auto Review` per-session permission mode backed by a tool-free reviewer model. The mode combines the official `danger-full-access` sandbox with approval policy `ask`: configured tools go to the reviewer, other tools require human approval, and the standard permission modes retain their normal behavior.
 
 ## Compatibility
 
-The package targets DeepSeek Harness `0.1.0-rc.6` and carries its own permission-preset service provider. Its bundle patch replaces the base row `permission` with `@li-yifei/dsh-codex-auto-review/permission-presets`, configures read-only, workspace-write, and danger-full-access, then inserts the reviewer row. It does not import or require the installed `@deepseek-ai/dsh-permission-presets` package.
-
-The provider mirrors the current permission-preset behavior, including effect-scoped `register(name, spec)` contributions. It uses only rc.6 public services and events.
+The package targets DeepSeek Harness `0.1.0-rc.6` and uses only APIs and bundle configuration published by the official packages. Its bundle patch adds `auto-review` to the existing `@deepseek-ai/dsh-permission-presets` configuration and inserts the reviewer plugin. It does not replace the permission service or add methods to DSH services.
 
 ## Configuration
 
-When the reviewer route resolves, the reviewer contributes this option:
+The bundle configures this official permission preset:
 
 ```yaml
 auto-review:
@@ -19,11 +17,11 @@ auto-review:
   name: Auto Review
 ```
 
-Selecting it through `/permission auto-review` records the choice per session. The reviewer participates only while that session's effective preset is `auto-review`. Provider removal unregisters the option without rewriting historical permission state.
+Selecting it through `/permission auto-review` records the choice per session. The reviewer participates only while the last selected permission preset is `auto-review`.
 
-`model` identifies the reviewer model. `provider` is optional: when omitted, the plugin scans registered provider catalogs and uses the route only when exactly one provider lists the model ID. Zero or multiple matches delegate to human approval. An explicit provider must exist but may route a model omitted from its catalog.
+`model` identifies the reviewer model. `provider` is optional: when omitted, the plugin scans registered provider catalogs and uses the route only when exactly one provider lists the model ID. An explicit provider must exist but may route a model omitted from its catalog.
 
-`tools` is an explicit model-review allowlist. The bundle initially reviews `bash`, `write`, and `edit`; other tools require human approval while Auto Review is selected. `timeoutMs` defaults to 90 seconds, and `maxInputChars` bounds the planned action. With `includeReason: true`, the request also includes the generated approval reason. Tool arguments and reasons may contain sensitive data, so use only a trusted reviewer route.
+`tools` defines which tool calls Auto Review proactively gates and reviews. The bundle initially covers `bash`, `write`, and `edit`; all other tools retain DSH's official execution and approval policy, matching Codex Guardian's placement after the tool policy has determined that approval is needed. `timeoutMs` defaults to 90 seconds, and `maxInputChars` bounds the planned action. Tool arguments and optional approval reasons may contain sensitive data, so use only a trusted reviewer route.
 
 The reviewer emits one JSON object whose `outcome` is `allow` or `deny`, with optional `risk_level`, `user_authorization`, and `rationale`. Allow maps to `allowed-once`, deny maps to `rejected`, and uncertainty, malformed output, timeout, catalog ambiguity, or model failure delegates to the existing human answerer.
 
@@ -33,7 +31,6 @@ The plugin makes one auxiliary request for each approval-gated allowlisted tool 
 
 ## Known Limitations and Deferred Work
 
-- DeepSeek Harness rc.6 session projections have no public topology-refresh method. Dynamic registration immediately affects direct projection reads and future event-driven frames, but an already open Web permission menu may keep its previous option list until the next session projection event or reconnect.
+- Official DSH rc.6 permission options come from static composition. `Auto Review` therefore remains visible even when provider discovery finds zero or multiple matching routes. In that state, attempted reviewed operations delegate to human approval. Hiding the option dynamically is not possible through the published rc.6 permission API.
 - Provider discovery depends on model catalogs. An unlisted pass-through model requires an explicit provider.
 - Parsed tool arguments and optional approval reasons are sent without semantic redaction; keep the allowlist narrow and use a trusted route.
-- This package is kept independently extractable and must be released from its standalone repository, not from a DeepSeek Harness fork checkout.

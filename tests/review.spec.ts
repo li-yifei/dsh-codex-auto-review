@@ -102,7 +102,7 @@ describe('codex auto review approval answerer', () => {
     })
   })
 
-  it('advertises Auto Review only when exactly one provider lists its model', async () => {
+  it('does not mutate the official static permission registry during discovery', async () => {
     const ctx = new Context()
     const adapter = new ScriptedLlm('{"outcome":"allow"}', undefined, {
       discovered: ['review-model'],
@@ -112,10 +112,10 @@ describe('codex auto review approval answerer', () => {
     AutoReview.apply(ctx, { enabled: true, model: 'review-model', tools: ['bash'] })
 
     await new Promise(resolve => setTimeout(resolve, 0))
-    expect(registrations).toEqual(['auto-review'])
+    expect(registrations).toEqual([])
   })
 
-  it('keeps Auto Review hidden when the configured model route is unavailable', async () => {
+  it('does not mutate the static permission registry when the route is unavailable', async () => {
     const ctx = new Context()
     const adapter = new ScriptedLlm('{"outcome":"allow"}', undefined, { unrelated: ['other-model'] })
     ctx.provide('llm', adapter)
@@ -147,6 +147,22 @@ describe('codex auto review approval answerer', () => {
     expect(adapter.requests).toHaveLength(1)
     expect(outcome).toBe('allowed-once')
     expect(adapter.requests[0]).toMatchObject({ provider: 'discovered', model: 'review-model' })
+  })
+
+  it('explains an unavailable reviewer route in the human approval request', async () => {
+    const ctx = new Context()
+    const adapter = new ScriptedLlm('{"outcome":"allow"}', undefined, { unrelated: ['other-model'] })
+    ctx.provide('llm', adapter)
+    provideMode(ctx)
+    AutoReview.apply(ctx, { enabled: true, model: 'review-model', tools: ['bash'] })
+    let humanReason: string | undefined
+    ctx.on('approval/request', (request, _next) => {
+      humanReason = request.reason
+      return Promise.resolve('rejected')
+    })
+
+    await decide(ctx, request(), 'rejected')
+    expect(humanReason).toContain('reviewer route unavailable')
   })
 
   it('fails closed when more than one provider lists the configured model', async () => {
@@ -181,11 +197,13 @@ describe('codex auto review approval answerer', () => {
     expect(content && 'text' in content ? content.text : '').not.toContain('Authorization')
   })
 
-  it('routes tools outside the reviewer allowlist to human approval', async () => {
-    const { ctx, adapter } = await mounted('{"outcome":"allow"}', [])
+  it('leaves tools outside the reviewer scope to the official execution policy', async () => {
+    const { ctx, adapter } = await mounted('{"outcome":"allow"}', ['bash'])
+    const req = request({ toolName: 'todo_write' })
 
-    await expect(decide(ctx, request(), 'rejected')).resolves.toBe('rejected')
+    await expect(decide(ctx, req, 'allowed-once')).resolves.toBe('allowed-once')
     expect(adapter.requests).toHaveLength(0)
+    expect(req.reason).toBe('run the project test suite')
   })
 
   it.each([

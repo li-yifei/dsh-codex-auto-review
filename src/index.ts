@@ -8,7 +8,7 @@ import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { ApprovalOutcome, ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-user-approval'
-import type {} from './permission-presets.ts'
+import { effectivePermissionPreset } from '@deepseek-ai/dsh-permission-presets'
 import { BlockAssembler, createUserMessage, type Message } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
 import type { PreToolDecision, ToolExecution } from '@deepseek-ai/dsh-tools'
@@ -27,7 +27,7 @@ declare module '@deepseek-ai/dsh-session/types' {
 }
 
 export const name = 'codex-auto-review'
-export const inject = ['llm', 'permissionPresets', 'tools']
+export const inject = ['llm', 'tools']
 
 export interface Config {
   enabled?: boolean
@@ -145,7 +145,6 @@ export function apply(ctx: Context, config: Config): void {
   const reviewedTools = new Set(config.tools ?? [])
   const inFlight = new Set<string>()
   let provider: string | undefined
-  let disposePreset: (() => void) | undefined
   let discoveryGeneration = 0
 
   const refreshProvider = async (): Promise<void> => {
@@ -154,37 +153,23 @@ export function apply(ctx: Context, config: Config): void {
     const resolved = model.length === 0 ? undefined : await resolveProvider(ctx, config.provider, model)
     if (generation !== discoveryGeneration) return
     provider = resolved
-    if (resolved !== undefined && disposePreset === undefined) {
-      disposePreset = ctx.permissionPresets.register('auto-review', {
-        sandbox: 'danger-full-access',
-        approval: 'ask',
-        name: 'Auto Review',
-        description: 'Full file access with model review before selected operations.',
-      })
-    } else if (resolved === undefined && disposePreset !== undefined) {
-      disposePreset()
-      disposePreset = undefined
-    }
   }
   let providerReady = refreshProvider()
   ctx.effect(() => () => {
     discoveryGeneration += 1
     provider = undefined
-    disposePreset?.()
-    disposePreset = undefined
   }, 'codex-auto-review availability')
   ctx.on('llm/adapters-updated', () => { providerReady = refreshProvider() })
 
   ctx.on('tools/pre-execute', async (exec: ToolExecution, next: () => Promise<PreToolDecision>): Promise<PreToolDecision> => {
     await providerReady
-    if (exec.agent === undefined || ctx.permissionPresets.current(exec.agent.session.events) !== 'auto-review') return next()
-    if (!reviewedTools.has(exec.name)) {
-      return { kind: 'ask', reason: `Auto Review does not review tool ${exec.name}; human approval is required.` }
-    }
+    if (exec.agent === undefined || effectivePermissionPreset(exec.agent.session.events) !== 'auto-review') return next()
+    if (!reviewedTools.has(exec.name)) return next()
     const input = boundedText({
       tool: exec.name,
       callId: exec.callId,
       arguments: exec.arguments,
+      ...provider === undefined ? { reviewerStatus: 'Auto Review reviewer route unavailable; human approval is required.' } : {},
     }, config.maxInputChars ?? 12000)
     if (input === undefined) return { kind: 'deny', reason: 'Auto Review could not safely bound the planned action.' }
     return { kind: 'ask', reason: `Auto Review planned action: ${input}` }
@@ -193,7 +178,7 @@ export function apply(ctx: Context, config: Config): void {
   ctx.on('approval/request', async (request: ApprovalRequest, next: () => Promise<ApprovalOutcome>): Promise<ApprovalOutcome> => {
     await providerReady
     if (request.signal?.aborted) return 'cancelled'
-    if (ctx.permissionPresets.current(request.agent.session.events) !== 'auto-review') return next()
+    if (effectivePermissionPreset(request.agent.session.events) !== 'auto-review') return next()
     if (request.callId === undefined || !reviewedTools.has(request.toolName)) return next()
     const reason = request.reason
     const prefix = 'Auto Review planned action: '

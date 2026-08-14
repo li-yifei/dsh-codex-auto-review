@@ -7,19 +7,18 @@ import { applyEntryPatches, entryListSchema } from '@deepseek-ai/cordis-plugin-i
 const packageRoot = fileURLToPath(new URL('..', import.meta.url))
 
 describe('codex auto review bundle', () => {
-  it('replaces the base permission row with the package provider and inserts the reviewer', async () => {
+  it('configures the official permission row and inserts the reviewer', async () => {
     const manifest = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as {
       dsh?: { bundle?: { patch?: string } }
       exports?: Record<string, unknown>
       files?: string[]
     }
     expect(manifest.dsh?.bundle?.patch).toBe('./cordis.patch.yml')
-    expect(manifest.exports).toHaveProperty('./permission-presets')
-    expect(manifest.files).toContain('lib/permission-presets.js')
+    expect(manifest.exports).not.toHaveProperty('./permission-presets')
+    expect(manifest.files).not.toContain('lib/permission-presets.js')
 
     const source = await readFile(`${packageRoot}/${manifest.dsh?.bundle?.patch}`, 'utf8')
     const patches = yaml.load(source, { schema: entryListSchema })
-    expect(Array.isArray(patches)).toBe(true)
     const rows = applyEntryPatches([{
       id: 'permission',
       name: '@deepseek-ai/dsh-permission-presets',
@@ -30,17 +29,15 @@ describe('codex auto review bundle', () => {
       {
         id: 'permission',
         name: '@deepseek-ai/dsh-permission-presets',
-        config: {},
-        disabled: true,
-      },
-      {
-        id: 'auto-review-permission',
-        name: '@li-yifei/dsh-codex-auto-review/permission-presets',
         config: {
           presets: {
             'read-only': { sandbox: 'read-only', approval: 'ask' },
             'workspace-write': { sandbox: 'workspace-write', approval: 'ask' },
             'danger-full-access': { sandbox: 'danger-full-access', approval: 'never' },
+            'auto-review': {
+              sandbox: 'danger-full-access', approval: 'ask', name: 'Auto Review',
+              description: 'Full file access with model review before selected operations.',
+            },
           },
         },
       },

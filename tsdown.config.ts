@@ -7,7 +7,6 @@ export default defineConfig([
     entry: {
       index: 'src/index.ts',
       invariant: 'src/invariant.ts',
-      'permission-presets': 'src/permission-presets.ts',
     },
     outDir: 'lib',
     format: 'esm',

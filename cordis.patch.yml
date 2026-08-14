@@ -1,21 +1,22 @@
 - id: permission
-  disabled: true
+  config:
+    presets:
+      read-only:
+        sandbox: read-only
+        approval: ask
+      workspace-write:
+        sandbox: workspace-write
+        approval: ask
+      danger-full-access:
+        sandbox: danger-full-access
+        approval: never
+      auto-review:
+        sandbox: danger-full-access
+        approval: ask
+        name: Auto Review
+        description: Full file access with model review before selected operations.
 
 - insert:
-    - id: auto-review-permission
-      name: '@li-yifei/dsh-codex-auto-review/permission-presets'
-      config:
-        presets:
-          read-only:
-            sandbox: read-only
-            approval: ask
-          workspace-write:
-            sandbox: workspace-write
-            approval: ask
-          danger-full-access:
-            sandbox: danger-full-access
-            approval: never
-
     - id: codex-auto-review
       name: '@li-yifei/dsh-codex-auto-review'
       config:
