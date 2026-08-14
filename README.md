@@ -1,6 +1,14 @@
 # @li-yifei/dsh-codex-auto-review
 
-Adds an `Auto Review` per-session permission mode backed by a tool-free reviewer model. The mode combines the official `danger-full-access` sandbox with approval policy `ask`: configured tools go to the reviewer, other tools require human approval, and the standard permission modes retain their normal behavior.
+Adds an `Auto Review` per-session permission mode backed by a tool-free Codex reviewer model. The mode combines the official `danger-full-access` sandbox with approval policy `ask`: configured tools go to the reviewer, other tools retain DSH's official policy, and the standard permission modes retain their normal behavior.
+
+## Prerequisite: a Codex subscription bridge
+
+This package does **not** provide a Codex subscription, account, API credential, or model endpoint. It is useful only when DSH already has a working provider route to a Codex reviewer model.
+
+A typical setup uses a bridge such as [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI), or another compatible service, to expose the user's Codex subscription through an OpenAI-compatible API that DSH can configure as a provider. This project is independent of CLIProxyAPI and does not install, configure, endorse, or support that service.
+
+The configured reviewer model must either appear in exactly one registered DSH provider catalog, or `provider` must be set explicitly. If no usable route exists—or discovery is ambiguous—Auto Review fails closed and delegates reviewed operations to human approval.
 
 ## Compatibility
 
