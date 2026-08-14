@@ -33,6 +33,12 @@ Selecting it through `/permission auto-review` records the choice per session. T
 
 The reviewer emits one JSON object whose `outcome` is `allow` or `deny`, with optional `risk_level`, `user_authorization`, and `rationale`. Allow maps to `allowed-once`, deny maps to `rejected`, and uncertainty, malformed output, timeout, catalog ambiguity, or model failure delegates to the existing human answerer.
 
+## Releases
+
+Publishing is performed by `.github/workflows/publish.yml` when a GitHub Release is published. The workflow uses npm Trusted Publishing (GitHub OIDC), contains no npm token, verifies that the release tag is exactly `v<package version>`, and publishes prereleases to `next` or stable versions to `latest`.
+
+The publish job is explicitly restricted to `li-yifei/dsh-codex-auto-review`. npm must also bind its Trusted Publisher to this exact repository, workflow filename (`publish.yml`), and GitHub environment (`npm`). Forks can copy the workflow but cannot obtain the original repository's npm publishing identity.
+
 ## Model Experience
 
 The plugin makes one auxiliary request for each approval-gated allowlisted tool call in an Auto Review session. It adds no text to the main agent context and does not change that conversation's KV-cache prefix. Reviewer input is bounded by `maxInputChars`, reviewer output by 32 tokens, and reviewer tools are always empty. The durable `auto-review/decided` event is rendered in Web Trajectory.
