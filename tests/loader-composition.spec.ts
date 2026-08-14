@@ -43,7 +43,6 @@ async function loadComposition(): Promise<Context> {
     "    model: 'review-model'",
     '    timeoutMs: 1000',
     '    maxInputChars: 1000',
-    '    includeReason: false',
     '    tools:',
     "      - 'bash'",
     '',

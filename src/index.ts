@@ -22,6 +22,8 @@ declare module '@deepseek-ai/dsh-session/types' {
       model: string
       outcome: 'allowed' | 'rejected' | 'delegated'
       reason?: string
+      inputTokens?: number
+      outputTokens?: number
     }
   }
 }
@@ -35,7 +37,6 @@ export interface Config {
   model?: string
   timeoutMs?: number
   maxInputChars?: number
-  includeReason?: boolean
   tools?: string[]
 }
 
@@ -44,8 +45,7 @@ export const Config: z<Config> = z.object({
   provider: z.string().default(''),
   model: z.string().default(''),
   timeoutMs: z.number().default(90000),
-  maxInputChars: z.number().default(12000),
-  includeReason: z.boolean().default(false),
+  maxInputChars: z.number().default(65536),
   tools: z.array(z.string()).default([]),
 })
 
@@ -73,6 +73,8 @@ function boundedText(value: Record<string, unknown>, maxChars: number): string |
 interface ReviewDecision {
   outcome: ApprovalOutcome
   reason?: string
+  inputTokens?: number
+  outputTokens?: number
 }
 
 function parseDecision(text: string): ReviewDecision {
@@ -132,7 +134,11 @@ async function review(ctx: Context, config: Config, provider: string | undefined
     if (assembler.finish.kind !== 'stop') return { outcome: 'unavailable', reason: 'reviewer stream did not stop cleanly' }
     const blocks = assembler.blocks()
     if (blocks.some(block => block.type !== 'text')) return { outcome: 'unavailable', reason: 'reviewer returned non-text content' }
-    return parseDecision(blocks.filter(block => block.type === 'text').map(block => block.text).join(''))
+    return {
+      ...parseDecision(blocks.filter(block => block.type === 'text').map(block => block.text).join('')),
+      ...assembler.usage?.inputTokens === undefined ? {} : { inputTokens: assembler.usage.inputTokens },
+      ...assembler.usage?.outputTokens === undefined ? {} : { outputTokens: assembler.usage.outputTokens },
+    }
   } catch {
     return { outcome: 'unavailable', reason: 'reviewer request failed' }
   } finally {
@@ -165,13 +171,16 @@ export function apply(ctx: Context, config: Config): void {
     await providerReady
     if (exec.agent === undefined || effectivePermissionPreset(exec.agent.session.events) !== 'auto-review') return next()
     if (!reviewedTools.has(exec.name)) return next()
+    const maxInputChars = config.maxInputChars ?? 65536
     const input = boundedText({
       tool: exec.name,
       callId: exec.callId,
       arguments: exec.arguments,
       ...provider === undefined ? { reviewerStatus: 'Auto Review reviewer route unavailable; human approval is required.' } : {},
-    }, config.maxInputChars ?? 12000)
-    if (input === undefined) return { kind: 'deny', reason: 'Auto Review could not safely bound the planned action.' }
+    }, maxInputChars)
+    if (input === undefined) {
+      return { kind: 'ask', reason: `Auto Review planned action exceeds maxInputChars (${maxInputChars}); complete content requires human approval.` }
+    }
     return { kind: 'ask', reason: `Auto Review planned action: ${input}` }
   }, { prepend: true })
 
@@ -189,8 +198,7 @@ export function apply(ctx: Context, config: Config): void {
     try {
       const input = boundedText({
         plannedAction: JSON.parse(action) as unknown,
-        ...config.includeReason === true ? { approvalReason: reason } : {},
-      }, config.maxInputChars ?? 12000)
+      }, config.maxInputChars ?? 65536)
       if (input === undefined) return next()
       const decision = await review(ctx, config, provider, request, input)
       const model = config.model ?? ''
@@ -201,6 +209,8 @@ export function apply(ctx: Context, config: Config): void {
         model,
         outcome: decision.outcome === 'allowed-once' ? 'allowed' : decision.outcome === 'rejected' ? 'rejected' : 'delegated',
         ...decision.reason === undefined ? {} : { reason: decision.reason },
+        ...decision.inputTokens === undefined ? {} : { inputTokens: decision.inputTokens },
+        ...decision.outputTokens === undefined ? {} : { outputTokens: decision.outputTokens },
       })
       return decision.outcome === 'unavailable' ? next() : decision.outcome
     } finally {

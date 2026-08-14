@@ -74,8 +74,7 @@ dsh plugin --profile web add @li-yifei/dsh-codex-auto-review@next
     provider: ''
     model: codex-auto-review
     timeoutMs: 90000
-    maxInputChars: 12000
-    includeReason: true
+    maxInputChars: 65536
     tools:
       - bash
       - write
@@ -88,8 +87,7 @@ dsh plugin --profile web add @li-yifei/dsh-codex-auto-review@next
 | `model` | Reviewer model ID；bundle 默认值为 `codex-auto-review`。 |
 | `tools` | Auto Review 主动 gate 和审核的工具；其他工具保留 DSH 官方策略。 |
 | `timeoutMs` | Reviewer 超时时间，默认 90 秒。 |
-| `maxInputChars` | 序列化 planned action 的硬上限。 |
-| `includeReason` | 是否把 DSH approval reason 交给 reviewer；其中可能包含敏感信息。 |
+| `maxInputChars` | 完整 planned action 的字符安全上限，默认 `65536`。官方 rc.6 没有请求前 tokenizer API；超限时明确转人工。 |
 
 Reviewer 只接收有硬上限的 planned action，不拥有任何工具，并且必须返回一个包含 `outcome: "allow" | "deny"` 的 JSON 对象。插件不会向主 Agent 对话加入文本，因此不会破坏主对话的 KV-cache prefix。
 
@@ -108,8 +106,9 @@ Forbidden     → 工具策略更早拒绝
 ## 安全说明
 
 - Auto Review 授予的是 `danger-full-access`，只应使用可信 reviewer route；
-- 工具参数和可选 approval reason 可能包含敏感值，发送给 reviewer 前不会进行语义级脱敏；
-- Reviewer 输入受 `maxInputChars` 限制，输出受限且 tools 始终为空；
+- 工具参数可能包含敏感值，发送给 reviewer 前不会进行语义级脱敏；插件不会重复附加包含同一 planned action 的内部 approval reason；
+- Reviewer 输入受 `maxInputChars` 限制，输出受限且 tools 始终为空；超限时会显示具体上限并转人工；
+- Provider 在响应中返回的真实 `inputTokens` 和 `outputTokens` 会写入 durable `auto-review/decided` 审计事件；官方 rc.6 没有请求前 `countTokens` API，因此字符上限只作为发送前的保守安全界限；
 - Discovery 歧义和所有 reviewer 异常都会失败关闭并转人工；
 - 官方 DSH rc.6 的 permission option 来自静态 composition，因此没有 reviewer route 时菜单中仍会显示 Auto Review；首次待审核操作会解释问题并转人工；
 - 本包只使用官方 DSH rc.6 支持的 API 与 composition，不替换 permission service，也不依赖私有或 fork-only API。

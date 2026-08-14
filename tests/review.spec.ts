@@ -25,6 +25,7 @@ class ScriptedLlm {
   async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     this.requests.push(options)
     yield { type: 'block-end', index: 0, block: { type: 'text', text: this.text } }
+    yield { type: 'usage', usage: { inputTokens: 321, outputTokens: 7 } }
     yield this.finish
   }
 }
@@ -98,8 +99,52 @@ describe('codex auto review approval answerer', () => {
       provider: 'review-route', model: 'review-model', maxTokens: 32, tools: [],
     })
     expect(req.agent.session.events.find(event => event.type === 'auto-review/decided')?.data).toMatchObject({
-      provider: 'review-route', model: 'review-model', outcome: 'allowed',
+      provider: 'review-route', model: 'review-model', outcome: 'allowed', inputTokens: 321, outputTokens: 7,
     })
+  })
+
+  it('reviews a planned action larger than the old 12000-character limit by default', async () => {
+    const { ctx, adapter } = await mounted('{"outcome":"allow"}')
+    const req = request()
+    const decision = await ctx.waterfall('tools/pre-execute', {
+      callId: req.callId,
+      rootCallId: req.callId,
+      name: req.toolName,
+      arguments: { file_path: '/tmp/large.txt', content: 'x'.repeat(20_000) },
+      agent: req.agent,
+      signal: new AbortController().signal,
+      token: {},
+    } as never, () => Promise.resolve({ kind: 'allow' as const }))
+    expect(decision.kind).toBe('ask')
+    if (decision.kind !== 'ask') throw new Error('expected Auto Review approval request')
+
+    await expect(ctx.waterfall('approval/request', { ...req, reason: decision.reason }, () => Promise.resolve('rejected'))).resolves.toBe('allowed-once')
+    expect(adapter.requests).toHaveLength(1)
+  })
+
+  it('explains when a planned action exceeds the configured character safety bound', async () => {
+    const { ctx, adapter } = await mounted('{"outcome":"allow"}')
+    const req = request()
+    let humanReason: string | undefined
+    ctx.on('approval/request', (request, _next) => {
+      humanReason = request.reason
+      return Promise.resolve('rejected')
+    })
+    const decision = await ctx.waterfall('tools/pre-execute', {
+      callId: req.callId,
+      rootCallId: req.callId,
+      name: req.toolName,
+      arguments: { content: 'x'.repeat(70_000) },
+      agent: req.agent,
+      signal: new AbortController().signal,
+      token: {},
+    } as never, () => Promise.resolve({ kind: 'allow' as const }))
+    expect(decision.kind).toBe('ask')
+    if (decision.kind !== 'ask') throw new Error('expected human approval request')
+
+    await ctx.waterfall('approval/request', { ...req, reason: decision.reason }, () => Promise.resolve('rejected'))
+    expect(humanReason).toContain('exceeds maxInputChars (65536)')
+    expect(adapter.requests).toHaveLength(0)
   })
 
   it('does not mutate the official static permission registry during discovery', async () => {

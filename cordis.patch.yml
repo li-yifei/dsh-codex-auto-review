@@ -24,8 +24,7 @@
         provider: ''
         model: codex-auto-review
         timeoutMs: 90000
-        maxInputChars: 12000
-        includeReason: true
+        maxInputChars: 65536
         tools:
           - bash
           - write
