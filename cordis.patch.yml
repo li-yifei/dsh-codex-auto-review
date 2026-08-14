@@ -1,0 +1,31 @@
+- id: permission
+  disabled: true
+
+- insert:
+    - id: auto-review-permission
+      name: '@li-yifei/dsh-codex-auto-review/permission-presets'
+      config:
+        presets:
+          read-only:
+            sandbox: read-only
+            approval: ask
+          workspace-write:
+            sandbox: workspace-write
+            approval: ask
+          danger-full-access:
+            sandbox: danger-full-access
+            approval: never
+
+    - id: codex-auto-review
+      name: '@li-yifei/dsh-codex-auto-review'
+      config:
+        enabled: true
+        provider: ''
+        model: codex-auto-review
+        timeoutMs: 90000
+        maxInputChars: 12000
+        includeReason: true
+        tools:
+          - bash
+          - write
+          - edit
