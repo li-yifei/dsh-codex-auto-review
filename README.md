@@ -89,7 +89,7 @@ dsh plugin --profile web add @li-yifei/dsh-codex-auto-review@next
 | `timeoutMs` | Reviewer 超时时间，默认 90 秒。 |
 | `maxInputChars` | 完整 planned action 的字符安全上限，默认 `65536`。官方 rc.6 没有请求前 tokenizer API；超限时明确转人工。 |
 
-Reviewer 只接收有硬上限的 planned action，不拥有任何工具，并且必须返回一个包含 `outcome: "allow" | "deny"` 的 JSON 对象。插件不会向主 Agent 对话加入文本，因此不会破坏主对话的 KV-cache prefix。
+Reviewer 只接收有硬上限的 planned action，不拥有任何工具，并遵循 Codex Guardian assessment 格式：`outcome` 必填，`risk_level`、`user_authorization` 与 `rationale` 可选。合法的 bare allow/deny 会按 Codex 规则补全默认风险、授权和理由，因此每条 Trajectory 都有一致的 assessment 描述；非法枚举或非 JSON 输出失败关闭并转人工。插件不会向主 Agent 对话加入文本，因此不会破坏主对话的 KV-cache prefix。
 
 ## 与 Codex Guardian 的审批边界对齐
 

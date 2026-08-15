@@ -99,7 +99,14 @@ describe('codex auto review approval answerer', () => {
       provider: 'review-route', model: 'review-model', maxTokens: 32, tools: [],
     })
     expect(req.agent.session.events.find(event => event.type === 'auto-review/decided')?.data).toMatchObject({
-      provider: 'review-route', model: 'review-model', outcome: 'allowed', inputTokens: 321, outputTokens: 7,
+      provider: 'review-route',
+      model: 'review-model',
+      outcome: 'allowed',
+      riskLevel: 'low',
+      userAuthorization: 'unknown',
+      reason: 'Auto-review returned a low-risk allow decision.',
+      inputTokens: 321,
+      outputTokens: 7,
     })
   })
 
@@ -249,6 +256,35 @@ describe('codex auto review approval answerer', () => {
     await expect(decide(ctx, req, 'allowed-once')).resolves.toBe('allowed-once')
     expect(adapter.requests).toHaveLength(0)
     expect(req.reason).toBe('run the project test suite')
+  })
+
+  it('accepts a Guardian assessment JSON object wrapped in transient prose', async () => {
+    const { ctx } = await mounted('preface {"risk_level":"medium","user_authorization":"low","outcome":"allow","rationale":"Narrow requested action."} suffix')
+    const req = request()
+
+    await expect(decide(ctx, req)).resolves.toBe('allowed-once')
+    expect(req.agent.session.events.find(event => event.type === 'auto-review/decided')?.data).toMatchObject({
+      riskLevel: 'medium', userAuthorization: 'low', reason: 'Narrow requested action.',
+    })
+  })
+
+  it('fails closed when an optional Guardian assessment enum is invalid', async () => {
+    const { ctx } = await mounted('{"risk_level":"safe","outcome":"allow"}')
+
+    await expect(decide(ctx, request(), 'rejected')).resolves.toBe('rejected')
+  })
+
+  it('normalizes a bare deny using Codex Guardian defaults', async () => {
+    const { ctx } = await mounted('{"outcome":"deny"}')
+    const req = request()
+
+    await expect(decide(ctx, req)).resolves.toBe('rejected')
+    expect(req.agent.session.events.find(event => event.type === 'auto-review/decided')?.data).toMatchObject({
+      outcome: 'rejected',
+      riskLevel: 'high',
+      userAuthorization: 'unknown',
+      reason: 'Auto-review returned a deny decision without a rationale.',
+    })
   })
 
   it.each([

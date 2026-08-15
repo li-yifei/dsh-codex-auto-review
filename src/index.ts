@@ -22,6 +22,8 @@ declare module '@deepseek-ai/dsh-session/types' {
       model: string
       outcome: 'allowed' | 'rejected' | 'delegated'
       reason?: string
+      riskLevel?: 'low' | 'medium' | 'high' | 'critical'
+      userAuthorization?: 'unknown' | 'low' | 'medium' | 'high'
       inputTokens?: number
       outputTokens?: number
     }
@@ -70,22 +72,54 @@ function boundedText(value: Record<string, unknown>, maxChars: number): string |
   return text.length > maxChars ? undefined : text
 }
 
+type ReviewRiskLevel = 'low' | 'medium' | 'high' | 'critical'
+type ReviewUserAuthorization = 'unknown' | 'low' | 'medium' | 'high'
+
 interface ReviewDecision {
   outcome: ApprovalOutcome
   reason?: string
+  riskLevel?: ReviewRiskLevel
+  userAuthorization?: ReviewUserAuthorization
   inputTokens?: number
   outputTokens?: number
 }
 
 function parseDecision(text: string): ReviewDecision {
   try {
-    const value: unknown = JSON.parse(text.trim())
+    let value: unknown
+    try {
+      value = JSON.parse(text.trim())
+    } catch {
+      const start = text.indexOf('{')
+      const end = text.lastIndexOf('}')
+      if (start < 0 || end <= start) return { outcome: 'unavailable', reason: 'malformed reviewer response' }
+      value = JSON.parse(text.slice(start, end + 1))
+    }
     if (typeof value !== 'object' || value === null || !('outcome' in value)) return { outcome: 'unavailable', reason: 'malformed reviewer response' }
-    const result = value as { outcome?: unknown; rationale?: unknown }
-    const reason = typeof result.rationale === 'string' ? result.rationale : undefined
-    if (result.outcome === 'allow') return { outcome: 'allowed-once', ...reason === undefined ? {} : { reason } }
-    if (result.outcome === 'deny') return { outcome: 'rejected', ...reason === undefined ? {} : { reason } }
-    return { outcome: 'unavailable', reason: 'unsupported reviewer outcome' }
+    const result = value as { outcome?: unknown; rationale?: unknown; risk_level?: unknown; user_authorization?: unknown }
+    if (result.outcome !== 'allow' && result.outcome !== 'deny') return { outcome: 'unavailable', reason: 'unsupported reviewer outcome' }
+    const riskLevels: ReviewRiskLevel[] = ['low', 'medium', 'high', 'critical']
+    const authorizationLevels: ReviewUserAuthorization[] = ['unknown', 'low', 'medium', 'high']
+    if (result.risk_level !== undefined && (typeof result.risk_level !== 'string' || !riskLevels.includes(result.risk_level as ReviewRiskLevel))) {
+      return { outcome: 'unavailable', reason: 'invalid reviewer risk level' }
+    }
+    if (result.user_authorization !== undefined && (typeof result.user_authorization !== 'string' || !authorizationLevels.includes(result.user_authorization as ReviewUserAuthorization))) {
+      return { outcome: 'unavailable', reason: 'invalid reviewer user authorization' }
+    }
+    const defaultAllow = result.outcome === 'allow'
+    const riskLevel = result.risk_level as ReviewRiskLevel | undefined ?? (defaultAllow ? 'low' : 'high')
+    const userAuthorization = result.user_authorization as ReviewUserAuthorization | undefined ?? 'unknown'
+    const reason = typeof result.rationale === 'string' && result.rationale.trim().length > 0
+      ? result.rationale
+      : defaultAllow
+        ? 'Auto-review returned a low-risk allow decision.'
+        : 'Auto-review returned a deny decision without a rationale.'
+    return {
+      outcome: defaultAllow ? 'allowed-once' : 'rejected',
+      reason,
+      riskLevel,
+      userAuthorization,
+    }
   } catch {
     return { outcome: 'unavailable', reason: 'malformed reviewer response' }
   }
@@ -209,6 +243,8 @@ export function apply(ctx: Context, config: Config): void {
         model,
         outcome: decision.outcome === 'allowed-once' ? 'allowed' : decision.outcome === 'rejected' ? 'rejected' : 'delegated',
         ...decision.reason === undefined ? {} : { reason: decision.reason },
+        ...decision.riskLevel === undefined ? {} : { riskLevel: decision.riskLevel },
+        ...decision.userAuthorization === undefined ? {} : { userAuthorization: decision.userAuthorization },
         ...decision.inputTokens === undefined ? {} : { inputTokens: decision.inputTokens },
         ...decision.outputTokens === undefined ? {} : { outputTokens: decision.outputTokens },
       })

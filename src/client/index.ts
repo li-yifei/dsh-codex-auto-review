@@ -23,13 +23,16 @@ const definition: ConversationNodeDefinition<AutoReviewNode> = {
     if (match.event.type !== 'auto-review/decided') throw new Error('trajectory-auto-review requires auto-review/decided')
     const data = match.event.data
     const label = data.outcome === 'allowed' ? 'Allowed' : data.outcome === 'rejected' ? 'Rejected' : 'Delegated to human'
+    const assessment = data.riskLevel === undefined && data.userAuthorization === undefined
+      ? ''
+      : ` · Risk: ${data.riskLevel ?? 'unknown'} · Authorization: ${data.userAuthorization ?? 'unknown'}`
     return {
       kind: 'context',
       seq: match.event.seq,
       time: match.event.time,
       content: [{
         type: 'text',
-        text: `Auto Review: ${label} by ${data.provider}/${data.model}${data.reason === undefined ? '' : ` — ${data.reason}`}`,
+        text: `Auto Review: ${label} by ${data.provider}/${data.model}${assessment}${data.reason === undefined ? '' : ` — ${data.reason}`}`,
       }],
       source: { kind: 'plugin', plugin: 'codex-auto-review' },
       provenance: { role: 'plugin', name: 'codex-auto-review' },
