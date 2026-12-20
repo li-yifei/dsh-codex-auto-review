@@ -71,7 +71,7 @@
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.18.1",
-    "zod": "^4.4.3"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "^4.0.1",
@@ -85,10 +85,10 @@
     "@deepseek-ai/dsh-tools": "0.1.0-rc.6",
     "@deepseek-ai/dsh-user-approval": "0.1.0-rc.6",
     "@types/node": "^24.0.0",
-    "js-yaml": "^4.1.1",
+    "js-yaml": "^4.3.3",
     "tsdown": "^0.22.2",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.8",
+    "vitest": "^4.1.12",
     "@deepseek-ai/dsh-permission-presets": "0.1.0-rc.6"
   }
 }
