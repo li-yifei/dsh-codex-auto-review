@@ -234,12 +234,13 @@ export function apply(ctx: Context, config: Config): void {
         plannedAction: JSON.parse(action) as unknown,
       }, config.maxInputChars ?? 65536)
       if (input === undefined) return next()
-      const decision = await review(ctx, config, provider, request, input)
+      // Adapter discovery may change the active route while this review is streaming.
+      const route = provider
       const model = config.model ?? ''
-      const route = provider ?? ''
+      const decision = await review(ctx, config, route, request, input)
       request.agent.session.append('auto-review/decided', {
         callId: request.callId,
-        provider: route,
+        provider: route ?? '',
         model,
         outcome: decision.outcome === 'allowed-once' ? 'allowed' : decision.outcome === 'rejected' ? 'rejected' : 'delegated',
         ...decision.reason === undefined ? {} : { reason: decision.reason },

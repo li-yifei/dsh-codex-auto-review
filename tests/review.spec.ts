@@ -110,6 +110,24 @@ describe('codex auto review approval answerer', () => {
     })
   })
 
+  it('records the route that handled a decision even if it disappears mid-stream', async () => {
+    const { ctx, adapter } = await mounted('{"outcome":"deny"}')
+    const stream = adapter.stream.bind(adapter)
+    adapter.stream = async function * (options) {
+      adapter.listProviders = () => []
+      ctx.emit('llm/adapters-updated')
+      yield * stream(options)
+    }
+    const req = request()
+    await expect(decide(ctx, req)).resolves.toBe('rejected')
+    expect(req.agent.session.events.find(event => event.type === 'auto-review/decided')?.data).toMatchObject({
+      provider: 'review-route', model: 'review-model', outcome: 'rejected',
+    })
+
+    await expect(decide(ctx, request())).resolves.toBe('unavailable')
+    expect(adapter.requests).toHaveLength(1)
+  })
+
   it('reviews a planned action larger than the old 12000-character limit by default', async () => {
     const { ctx, adapter } = await mounted('{"outcome":"allow"}')
     const req = request()
